@@ -105,7 +105,7 @@ class CanteenDBStore:
         self.current_user: dict = {
             "user_id": 1,
             "username": "admin",
-            "full_name": "Minh Trần",
+            "full_name": "Nguyễn Minh Vũ",
             "role": "Admin",
             "status": "Hoạt động",
         }
@@ -116,7 +116,7 @@ class CanteenDBStore:
         now = datetime.now()
         wday = VIET_WEEKDAYS[now.weekday()]
         return {
-            "name": "Căng-tin ABC",
+            "name": "TLU Cafe",
             "subtitle": "Quản lý bán hàng",
             "current_date_display": f"{wday}, {now.strftime('%d/%m/%Y')}",
             "default_filter_date": now.strftime("%d/%m/%Y"),

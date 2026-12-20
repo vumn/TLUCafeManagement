@@ -4,6 +4,7 @@ import customtkinter as ctk
 from database import db_store
 from services import vietqr_service
 from views import theme
+from views.invoice_dialog import InvoiceDialog
 
 
 class OrdersView(ctk.CTkFrame):
@@ -225,6 +226,18 @@ class OrdersView(ctk.CTkFrame):
             status=self.selected_status,
         )
 
+        if not orders:
+            ctk.CTkLabel(
+                self.tbody,
+                text="Chưa có đơn hàng nào",
+                font=theme.get_font(14),
+                text_color=theme.TEXT_MUTED,
+            ).grid(row=0, column=0, pady=40)
+            self.lbl_caption.configure(
+                text="Hiển thị 0 đơn. Chỉ đơn đã thanh toán được tính vào doanh số."
+            )
+            return
+
         if orders and not any(o["code"] == self.selected_order_code for o in orders):
             self.selected_order_code = orders[0]["code"]
 
@@ -419,6 +432,25 @@ class OrdersView(ctk.CTkFrame):
             state="normal" if can_qr else "disabled",
             command=lambda o=order: self._open_qr_for_order(o),
         ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+
+        # Nút Tạo & In hóa đơn cho đơn hàng đang chọn
+        can_print = order["status"] != "Đã hủy"
+        ctk.CTkButton(
+            container,
+            text="Tạo & In hóa đơn",
+            image=theme.get_icon("printer", 18, "#12304F", "#F1F5F9"),
+            compound="left",
+            height=42,
+            corner_radius=8,
+            fg_color=theme.BG_SURFACE,
+            hover_color=theme.BG_HOVER_LIGHT,
+            border_width=1,
+            border_color=theme.BORDER_BUTTON,
+            text_color=theme.TEXT_PRIMARY if can_print else theme.TEXT_MUTED,
+            font=theme.get_font(14, "bold"),
+            state="normal" if can_print else "disabled",
+            command=lambda o=order: InvoiceDialog(self, o),
+        ).pack(fill="x", pady=(0, 10))
 
         ctk.CTkLabel(
             container,

@@ -1,42 +1,42 @@
 import customtkinter as ctk
 from PIL import Image, ImageDraw
 
-# ==================== COLOR PALETTE (Light, Dark) ====================
-ACCENT = ("#1F6FC9", "#3B82F6")
-ACCENT_HOVER = ("#1859A3", "#2563EB")
+# ==================== COLOR PALETTE (Light Mode) ====================
+ACCENT = "#1F6FC9"
+ACCENT_HOVER = "#1859A3"
 
-BG_MAIN = ("#F4F8FD", "#0F172A")
-BG_SIDEBAR = ("#E6F1FC", "#162032")
-BG_SURFACE = ("#FFFFFF", "#1E293B")
-BG_SUBTLE = ("#F4F8FD", "#162032")
-BG_THUMB = ("#E6F1FC", "#273549")
-BG_SELECTED_ROW = ("#E6F1FC", "#253958")
-BG_HOVER_LIGHT = ("#DCEBFB", "#273549")
+BG_MAIN = "#F4F8FD"
+BG_SIDEBAR = "#E6F1FC"
+BG_SURFACE = "#FFFFFF"
+BG_SUBTLE = "#F4F8FD"
+BG_THUMB = "#E6F1FC"
+BG_SELECTED_ROW = "#E6F1FC"
+BG_HOVER_LIGHT = "#DCEBFB"
 
-TEXT_PRIMARY = ("#12304F", "#F1F5F9")
-TEXT_MUTED = ("#4F6580", "#94A3B8")
-TEXT_PRICE = ("#1F6FC9", "#60A5FA")
+TEXT_PRIMARY = "#12304F"
+TEXT_MUTED = "#4F6580"
+TEXT_PRICE = "#1F6FC9"
 
-BORDER_CARD = ("#D3E6FA", "#334155")
-BORDER_BUTTON = ("#BBD7F5", "#334155")
-BORDER_INPUT = ("#5C93D1", "#475569")
-BORDER_ROW = ("#E6F1FC", "#273549")
+BORDER_CARD = "#D3E6FA"
+BORDER_BUTTON = "#BBD7F5"
+BORDER_INPUT = "#5C93D1"
+BORDER_ROW = "#E6F1FC"
 
-GREEN_BTN = ("#17803F", "#16A34A")
-GREEN_BTN_HOVER = ("#126632", "#15803D")
+GREEN_BTN = "#17803F"
+GREEN_BTN_HOVER = "#126632"
 
-DANGER_TEXT = ("#C62F2F", "#F87171")
-DANGER_BORDER = ("#C62F2F", "#EF4444")
-DANGER_HOVER = ("#FBE3E3", "#3B1C1C")
+DANGER_TEXT = "#C62F2F"
+DANGER_BORDER = "#C62F2F"
+DANGER_HOVER = "#FBE3E3"
 
 # Badge palettes: (bg_color, text_color, border_color_or_None)
 BADGE_STYLES = {
-    "success": (("#DDF3E4", "#143D28"), ("#14663A", "#6EE7B7"), None),
-    "warning": (("#FFF1CC", "#423006"), ("#6B4A00", "#FCD34D"), None),
-    "danger": (("#FBE3E3", "#451A1A"), ("#9B1F1F", "#FCA5A5"), None),
-    "out_of_stock": (("#FFFFFF", "#1E293B"), ("#C62F2F", "#F87171"), ("#C62F2F", "#F87171")),
-    "admin": (("#DCEBFB", "#1E3A5F"), ("#124A8E", "#93C5FD"), None),
-    "staff": (("#F4F8FD", "#162032"), ("#12304F", "#E2E8F0"), ("#BBD7F5", "#475569")),
+    "success": ("#DDF3E4", "#14663A", None),
+    "warning": ("#FFF1CC", "#6B4A00", None),
+    "danger": ("#FBE3E3", "#9B1F1F", None),
+    "out_of_stock": ("#FFFFFF", "#C62F2F", "#C62F2F"),
+    "admin": ("#DCEBFB", "#124A8E", None),
+    "staff": ("#F4F8FD", "#12304F", "#BBD7F5"),
 }
 
 FONT_FAMILY = "Segoe UI"
@@ -154,19 +154,21 @@ def _draw_icon_pil(name: str, px_size: int, color_hex: str) -> Image.Image:
         draw.line([p(7.5, 11), p(12, 15.5), p(16.5, 11)], fill=color_hex, width=w)
         draw.line([p(4, 20), p(20, 20)], fill=color_hex, width=w)
 
-    elif name == "moon":
-        draw.arc([p(4, 4), p(20, 20)], start=45, end=235, fill=color_hex, width=w)
-        draw.arc([p(8.5, 2.5), p(22, 16)], start=110, end=260, fill=color_hex, width=w)
+    elif name == "printer":
+        draw.rectangle([p(6, 3), p(18, 9)], outline=color_hex, width=w)
+        draw.rounded_rectangle([p(3, 9), p(21, 17)], radius=2 * S / 24.0, outline=color_hex, width=w)
+        draw.rectangle([p(6, 14), p(18, 21)], fill="#FFFFFF" if color_hex != "#FFFFFF" else "#1F6FC9", outline=color_hex, width=w)
+        draw.line([p(8.5, 17), p(15.5, 17)], fill=color_hex, width=max(1, int(w * 0.75)))
+        draw.line([p(8.5, 19), p(13.5, 19)], fill=color_hex, width=max(1, int(w * 0.75)))
 
     return img.resize((px_size, px_size), Image.Resampling.LANCZOS)
 
 
-def get_icon(name: str, size: int = 20, light_color: str = "#12304F", dark_color: str = "#F1F5F9") -> ctk.CTkImage:
-    key = (name, size, light_color, dark_color)
+def get_icon(name: str, size: int = 20, light_color: str = "#12304F", _unused: str | None = None) -> ctk.CTkImage:
+    key = (name, size, light_color)
     if key not in _ICON_CACHE:
-        img_l = _draw_icon_pil(name, size * 2, light_color)
-        img_d = _draw_icon_pil(name, size * 2, dark_color)
-        _ICON_CACHE[key] = ctk.CTkImage(light_image=img_l, dark_image=img_d, size=(size, size))
+        img = _draw_icon_pil(name, size * 2, light_color)
+        _ICON_CACHE[key] = ctk.CTkImage(light_image=img, size=(size, size))
     return _ICON_CACHE[key]
 
 

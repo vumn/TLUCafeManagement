@@ -10,7 +10,7 @@ class CanteenManagerApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         ctk.set_appearance_mode("Light")
-        self.title("TLU CAFÉTERIA – Canteen Manager")
+        self.title("TLU Cafe – Quản lý bán hàng")
         self.geometry("1280x760")
         self.minsize(1060, 680)
         self.configure(fg_color=theme.BG_MAIN)
@@ -29,14 +29,14 @@ class CanteenManagerApp(ctk.CTk):
 
     def show_main(self):
         self._clear_root()
-        self.title("Canteen Manager – Quản lý bán hàng")
+        self.title("TLU Cafe – Quản lý bán hàng")
         self.active_frame = MainView(self, store=db_store, on_logout=self.show_login)
         self.active_frame.pack(fill="both", expand=True)
 
     def show_login(self):
         self._clear_root()
         ctk.set_appearance_mode("Light")
-        self.title("Đăng nhập – TLU CAFÉTERIA")
+        self.title("Đăng nhập – TLU Cafe")
         self.active_frame = LoginView(self, on_login_success=self._on_login_success)
 
 

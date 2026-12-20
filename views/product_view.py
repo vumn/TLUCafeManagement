@@ -203,6 +203,18 @@ class ProductView(ctk.CTkFrame):
             category=self.selected_category,
         )
 
+        if not items:
+            ctk.CTkLabel(
+                self.tbody,
+                text="Chưa có Món ăn nào",
+                font=theme.get_font(14),
+                text_color=theme.TEXT_MUTED,
+            ).grid(row=0, column=0, pady=40)
+            self.lbl_caption.configure(
+                text="Hiển thị 0 món. Xóa món chỉ ẩn khỏi menu, lịch sử đơn cũ không bị ảnh hưởng."
+            )
+            return
+
         for idx, prod in enumerate(items):
             is_sel = self.editing_id == prod["id"]
             row_frame = ctk.CTkFrame(

@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox
 import customtkinter as ctk
@@ -6,38 +7,126 @@ from PIL import Image
 from database import db_store
 from services import vietqr_service
 from views import theme
+from views.invoice_dialog import InvoiceDialog
 
 
 class PosView(ctk.CTkFrame):
-    """Màn hình Bán hàng (kết hợp chọn món & chế độ thanh toán QR kết nối MySQL)."""
+    """Màn hình Bán hàng hỗ trợ nhiều tab đơn hàng cùng lúc, thanh toán VietQR & in hóa đơn."""
 
     def __init__(self, master, store=db_store):
         super().__init__(master, fg_color=theme.BG_MAIN, corner_radius=0)
         self.store = store
         self.selected_category = "Tất cả"
         self.search_var = ctk.StringVar()
-
-        # Trạng thái cột phải:
-        # - Nếu active_order != None -> hiển thị "Chế độ thanh toán QR" (như bản thiết kế DH000123)
-        # - Nếu active_order == None -> hiển thị "Giỏ hàng tạo đơn mới"
-        self.active_order = self.store.get_order_by_code(self.store.active_pos_order_code)
-        if self.active_order and self.active_order["status"] != "Chờ thanh toán":
-            self.active_order = None
-
-        # cart: {product_id: {"product_id": int, "name": str, "price": int, "qty": int}}
-        self.cart: dict[int, dict] = {}
         self._img_cache: dict[str, ctk.CTkImage] = {}
+
+        # Quản lý nhiều tab đơn hàng độc lập:
+        # Mỗi tab gồm: {"tab_id": int, "title": str, "active_order": dict|None, "cart": dict[int, dict]}
+        self._next_tab_seq = 1
+        self.tabs: list[dict] = []
+        self.active_tab_id: int = 0
+
+        # Mặc định khi đăng nhập vào là tab đơn mới với giỏ hàng trống
+        first_tab = self._create_tab_entry()
+        self.active_tab_id = first_tab["tab_id"]
 
         self._build_layout()
         self.refresh_all()
 
-    def load_qr_order(self, order_code: str):
-        order = self.store.get_order_by_code(order_code)
-        if order:
-            self.active_order = order
-            self.store.active_pos_order_code = order_code
+    # ==================== TAB STATE HELPERS ====================
+    def _create_tab_entry(self, active_order: dict | None = None) -> dict:
+        seq = self._next_tab_seq
+        self._next_tab_seq += 1
+        tab = {
+            "tab_id": seq,
+            "title": f"Đơn {seq}",
+            "active_order": active_order,
+            "cart": {},
+        }
+        self.tabs.append(tab)
+        return tab
+
+    @property
+    def current_tab(self) -> dict:
+        for t in self.tabs:
+            if t["tab_id"] == self.active_tab_id:
+                return t
+        if not self.tabs:
+            t = self._create_tab_entry()
+            self.active_tab_id = t["tab_id"]
+            return t
+        self.active_tab_id = self.tabs[0]["tab_id"]
+        return self.tabs[0]
+
+    @property
+    def active_order(self) -> dict | None:
+        return self.current_tab["active_order"]
+
+    @active_order.setter
+    def active_order(self, value: dict | None):
+        self.current_tab["active_order"] = value
+
+    @property
+    def cart(self) -> dict[int, dict]:
+        return self.current_tab["cart"]
+
+    def add_order_tab(self, switch_to: bool = True) -> dict:
+        tab = self._create_tab_entry()
+        if switch_to:
+            self.active_tab_id = tab["tab_id"]
+        self.refresh_all()
+        return tab
+
+    def switch_order_tab(self, tab_id: int):
+        if any(t["tab_id"] == tab_id for t in self.tabs):
+            self.active_tab_id = tab_id
             self.refresh_all()
 
+    def close_order_tab(self, tab_id: int):
+        target = next((t for t in self.tabs if t["tab_id"] == tab_id), None)
+        if not target:
+            return
+
+        if len(self.tabs) == 1:
+            # Nếu chỉ còn 1 tab, làm trống tab đó thành đơn mới
+            target["active_order"] = None
+            target["cart"].clear()
+            target["title"] = f"Đơn {self._next_tab_seq}"
+            self._next_tab_seq += 1
+            self.refresh_all()
+            return
+
+        idx = self.tabs.index(target)
+        self.tabs.pop(idx)
+        if self.active_tab_id == tab_id:
+            new_idx = min(idx, len(self.tabs) - 1)
+            self.active_tab_id = self.tabs[new_idx]["tab_id"]
+        self.refresh_all()
+
+    def load_qr_order(self, order_code: str):
+        order = self.store.get_order_by_code(order_code)
+        if not order:
+            return
+        self.store.active_pos_order_code = order_code
+
+        # Nếu đơn này đã mở sẵn ở 1 tab -> chuyển thẳng sang tab đó
+        for t in self.tabs:
+            if t["active_order"] and t["active_order"]["code"] == order_code:
+                t["active_order"] = order
+                self.active_tab_id = t["tab_id"]
+                self.refresh_all()
+                return
+
+        # Nếu tab hiện tại đang trống -> tái sử dụng; ngược lại mở tab mới để không mất đơn đang chọn
+        cur = self.current_tab
+        if cur["active_order"] is None and not cur["cart"]:
+            cur["active_order"] = order
+        else:
+            new_tab = self._create_tab_entry(active_order=order)
+            self.active_tab_id = new_tab["tab_id"]
+        self.refresh_all()
+
+    # ==================== LAYOUT ====================
     def _build_layout(self):
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(1, weight=0)
@@ -47,11 +136,11 @@ class PosView(ctk.CTkFrame):
         self.main_area = ctk.CTkFrame(self, fg_color=theme.BG_MAIN, corner_radius=0)
         self.main_area.grid(row=0, column=0, sticky="nsew", padx=24, pady=20)
         self.main_area.grid_columnconfigure(0, weight=1)
-        self.main_area.grid_rowconfigure(3, weight=1)
+        self.main_area.grid_rowconfigure(4, weight=1)
 
         # 1. Header
         header = ctk.CTkFrame(self.main_area, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         ctk.CTkLabel(
             header,
             text="Bán hàng",
@@ -61,17 +150,15 @@ class PosView(ctk.CTkFrame):
 
         self.btn_new_order = ctk.CTkButton(
             header,
-            text="+ Đơn mới",
+            text="+ Thêm tab đơn",
             height=34,
-            width=100,
+            width=124,
             corner_radius=8,
-            fg_color=theme.BG_SURFACE,
-            hover_color=theme.BG_HOVER_LIGHT,
-            border_width=1,
-            border_color=theme.BORDER_BUTTON,
-            text_color=theme.TEXT_PRIMARY,
+            fg_color=theme.ACCENT,
+            hover_color=theme.ACCENT_HOVER,
+            text_color="#FFFFFF",
             font=theme.get_font(13, "bold"),
-            command=self._start_new_cart,
+            command=self.add_order_tab,
         )
         self.btn_new_order.pack(side="right", padx=(12, 0))
 
@@ -82,7 +169,17 @@ class PosView(ctk.CTkFrame):
             text_color=theme.TEXT_MUTED,
         ).pack(side="right", pady=(4, 0))
 
-        # 2. Search input with icon
+        # 2. Multi-Order Tabs Bar
+        self.tabs_bar = ctk.CTkFrame(
+            self.main_area,
+            fg_color=theme.BG_SURFACE,
+            corner_radius=10,
+            border_width=1,
+            border_color=theme.BORDER_CARD,
+        )
+        self.tabs_bar.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+
+        # 3. Search input with icon
         search_box = ctk.CTkFrame(
             self.main_area,
             height=44,
@@ -91,7 +188,7 @@ class PosView(ctk.CTkFrame):
             border_width=1,
             border_color=theme.BORDER_INPUT,
         )
-        search_box.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        search_box.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         search_box.grid_propagate(False)
         search_box.grid_columnconfigure(1, weight=1)
         search_box.grid_rowconfigure(0, weight=1)
@@ -115,17 +212,17 @@ class PosView(ctk.CTkFrame):
         self.ent_search.grid(row=0, column=1, sticky="nsew", padx=(0, 10), pady=2)
         self.ent_search.bind("<KeyRelease>", lambda _e: self._render_products())
 
-        # 3. Category pills
+        # 4. Category pills
         self.cat_bar = ctk.CTkFrame(self.main_area, fg_color="transparent")
-        self.cat_bar.grid(row=2, column=0, sticky="ew", pady=(0, 14))
+        self.cat_bar.grid(row=3, column=0, sticky="ew", pady=(0, 12))
 
-        # 4. Scrollable Product Grid
+        # 5. Scrollable Product Grid
         self.grid_scroll = ctk.CTkScrollableFrame(
             self.main_area,
             fg_color="transparent",
             corner_radius=0,
         )
-        self.grid_scroll.grid(row=3, column=0, sticky="nsew")
+        self.grid_scroll.grid(row=4, column=0, sticky="nsew")
         for c in range(3):
             self.grid_scroll.grid_columnconfigure(c, weight=1, uniform="pos_col")
 
@@ -141,15 +238,89 @@ class PosView(ctk.CTkFrame):
 
     # ==================== RENDERING ====================
     def refresh_all(self):
-        if self.active_order:
-            refreshed = self.store.get_order_by_code(self.active_order["code"])
-            if not refreshed or refreshed["status"] != "Chờ thanh toán":
-                self.active_order = None
-            else:
-                self.active_order = refreshed
+        # Đồng bộ trạng thái đơn chờ thanh toán cho tất cả các tab đang mở
+        for t in self.tabs:
+            if t["active_order"] is not None:
+                refreshed = self.store.get_order_by_code(t["active_order"]["code"])
+                if not refreshed or refreshed["status"] != "Chờ thanh toán":
+                    t["active_order"] = None
+                else:
+                    t["active_order"] = refreshed
+
+        self._render_tabs_bar()
         self._render_categories()
         self._render_products()
         self._render_right_panel()
+
+    def _tab_display_label(self, tab: dict) -> str:
+        if tab["active_order"] is not None:
+            return f"{tab['active_order']['code']} • QR"
+        total_qty = sum(i["qty"] for i in tab["cart"].values())
+        if total_qty > 0:
+            return f"{tab['title']} ({total_qty})"
+        return tab["title"]
+
+    def _render_tabs_bar(self):
+        for w in self.tabs_bar.winfo_children():
+            w.destroy()
+
+        inner = ctk.CTkFrame(self.tabs_bar, fg_color="transparent")
+        inner.pack(fill="x", padx=8, pady=6)
+
+        for tab in self.tabs:
+            tid = tab["tab_id"]
+            is_active = tid == self.active_tab_id
+            pill = ctk.CTkFrame(
+                inner,
+                fg_color=theme.ACCENT if is_active else theme.BG_SUBTLE,
+                corner_radius=8,
+                border_width=0 if is_active else 1,
+                border_color=theme.BORDER_BUTTON,
+            )
+            pill.pack(side="left", padx=(0, 6))
+
+            btn_select = ctk.CTkButton(
+                pill,
+                text=self._tab_display_label(tab),
+                width=0,
+                height=32,
+                corner_radius=8,
+                fg_color="transparent",
+                hover_color=theme.ACCENT_HOVER if is_active else theme.BG_HOVER_LIGHT,
+                text_color="#FFFFFF" if is_active else theme.TEXT_PRIMARY,
+                font=theme.get_font(13, "bold" if is_active else "normal"),
+                command=lambda target_id=tid: self.switch_order_tab(target_id),
+            )
+            btn_select.pack(side="left", padx=(4, 0))
+
+            btn_close = ctk.CTkButton(
+                pill,
+                text="×",
+                width=24,
+                height=24,
+                corner_radius=6,
+                fg_color="transparent",
+                hover_color=theme.ACCENT_HOVER if is_active else theme.DANGER_HOVER,
+                text_color="#FFFFFF" if is_active else theme.TEXT_MUTED,
+                font=theme.get_font(14, "bold"),
+                command=lambda target_id=tid: self.close_order_tab(target_id),
+            )
+            btn_close.pack(side="left", padx=(0, 4), pady=2)
+
+        ctk.CTkButton(
+            inner,
+            text="+",
+            width=34,
+            height=32,
+            corner_radius=8,
+            fg_color=theme.BG_SUBTLE,
+            hover_color=theme.BG_HOVER_LIGHT,
+            border_width=1,
+            border_color=theme.BORDER_BUTTON,
+            text_color=theme.TEXT_PRIMARY,
+            font=theme.get_font(16, "bold"),
+            command=self.add_order_tab,
+        ).pack(side="left")
 
     def _get_displayed_quantities(self) -> dict[int, int]:
         if self.active_order:
@@ -208,6 +379,23 @@ class PosView(ctk.CTkFrame):
             search=self.search_var.get(),
             category=self.selected_category,
         )
+        if not items:
+            empty_box = ctk.CTkFrame(
+                self.grid_scroll,
+                fg_color=theme.BG_SURFACE,
+                corner_radius=12,
+                border_width=1,
+                border_color=theme.BORDER_CARD,
+            )
+            empty_box.grid(row=0, column=0, columnspan=3, sticky="ew", padx=7, pady=24)
+            ctk.CTkLabel(
+                empty_box,
+                text="Chưa có Món ăn nào",
+                font=theme.get_font(14),
+                text_color=theme.TEXT_MUTED,
+            ).pack(pady=36)
+            return
+
         qty_map = self._get_displayed_quantities()
 
         for idx, prod in enumerate(items):
@@ -285,10 +473,10 @@ class PosView(ctk.CTkFrame):
                     widget.bind("<Button-1>", lambda _e, p=prod: self._on_product_click(p))
 
     def _on_product_click(self, prod: dict):
-        # Nếu đang ở màn QR của đơn chờ thanh toán, chuyển sang tạo đơn mới hoặc thêm món vào giỏ mới
+        # Nếu tab hiện tại đang ở màn chờ thanh toán QR, tự động mở tab giỏ hàng mới để giữ nguyên đơn QR cũ
         if self.active_order is not None:
-            self.active_order = None
-            self.cart.clear()
+            new_tab = self._create_tab_entry()
+            self.active_tab_id = new_tab["tab_id"]
 
         pid = prod["id"]
         if pid in self.cart:
@@ -300,12 +488,14 @@ class PosView(ctk.CTkFrame):
                 "price": prod["price"],
                 "qty": 1,
             }
+        self._render_tabs_bar()
         self._render_products()
         self._render_right_panel()
 
-    def _start_new_cart(self):
-        self.active_order = None
-        self.cart.clear()
+    def _clear_current_cart(self):
+        self.current_tab["active_order"] = None
+        self.current_tab["cart"].clear()
+        self._render_tabs_bar()
         self._render_products()
         self._render_right_panel()
 
@@ -320,14 +510,12 @@ class PosView(ctk.CTkFrame):
             self._build_cart_mode_panel()
 
     def _build_qr_mode_panel(self, order: dict):
-        self.btn_new_order.configure(state="normal")
-
         container = ctk.CTkFrame(self.right_panel, fg_color="transparent")
-        container.pack(fill="both", expand=True, padx=22, pady=20)
+        container.pack(fill="both", expand=True, padx=22, pady=18)
 
         # Header: Đơn DH000123 + Chờ thanh toán
         hdr = ctk.CTkFrame(container, fg_color="transparent")
-        hdr.pack(fill="x", pady=(0, 14))
+        hdr.pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(
             hdr,
             text=f"Đơn {order['code']}",
@@ -342,10 +530,10 @@ class PosView(ctk.CTkFrame):
 
         # Items list
         items_frame = ctk.CTkFrame(container, fg_color="transparent")
-        items_frame.pack(fill="x", pady=(0, 10))
+        items_frame.pack(fill="x", pady=(0, 8))
         for item in order["items"]:
             row = ctk.CTkFrame(items_frame, fg_color="transparent")
-            row.pack(fill="x", pady=3)
+            row.pack(fill="x", pady=2)
             ctk.CTkLabel(
                 row,
                 text=item["name"],
@@ -369,9 +557,9 @@ class PosView(ctk.CTkFrame):
             ).pack(side="right", padx=(8, 8))
 
         # Divider + Total
-        ctk.CTkFrame(container, height=1, fg_color=theme.BORDER_CARD).pack(fill="x", pady=(6, 10))
+        ctk.CTkFrame(container, height=1, fg_color=theme.BORDER_CARD).pack(fill="x", pady=(6, 8))
         tot_row = ctk.CTkFrame(container, fg_color="transparent")
-        tot_row.pack(fill="x", pady=(0, 14))
+        tot_row.pack(fill="x", pady=(0, 10))
         ctk.CTkLabel(
             tot_row,
             text="Tổng cộng",
@@ -387,18 +575,18 @@ class PosView(ctk.CTkFrame):
 
         # QR Box (kết nối trực tiếp VietQR API)
         qr_box = ctk.CTkFrame(container, fg_color=theme.BG_THUMB, corner_radius=12)
-        qr_box.pack(fill="x", pady=(0, 14))
+        qr_box.pack(fill="x", pady=(0, 12))
 
         qr_white = ctk.CTkFrame(
             qr_box,
-            width=192,
-            height=192,
+            width=184,
+            height=184,
             fg_color="#FFFFFF",
             corner_radius=8,
             border_width=1,
             border_color=theme.BORDER_BUTTON,
         )
-        qr_white.pack(pady=(14, 8))
+        qr_white.pack(pady=(12, 6))
         qr_white.pack_propagate(False)
 
         qr_lbl = ctk.CTkLabel(
@@ -406,7 +594,7 @@ class PosView(ctk.CTkFrame):
             text="Đang tạo mã VietQR...",
             font=theme.get_font(12),
             text_color="#4F6580",
-            wraplength=168,
+            wraplength=164,
             justify="center",
         )
         qr_lbl.place(relx=0.5, rely=0.5, anchor="center")
@@ -442,7 +630,7 @@ class PosView(ctk.CTkFrame):
                 widget=qr_white,
                 order_code=order["code"],
                 amount=order["total"],
-                target_width=176,
+                target_width=168,
                 on_success=on_ok,
                 on_error=on_err,
             )
@@ -465,7 +653,7 @@ class PosView(ctk.CTkFrame):
         ).pack(pady=(0, 2))
 
         ck_row = ctk.CTkFrame(qr_box, fg_color="transparent")
-        ck_row.pack(pady=(0, 12))
+        ck_row.pack(pady=(0, 10))
         ctk.CTkLabel(
             ck_row,
             text="Nội dung CK: ",
@@ -481,14 +669,14 @@ class PosView(ctk.CTkFrame):
 
         # Action Buttons: Hủy đơn | Đã nhận tiền
         btn_row = ctk.CTkFrame(container, fg_color="transparent")
-        btn_row.pack(fill="x", pady=(0, 10))
+        btn_row.pack(fill="x", pady=(0, 8))
         btn_row.grid_columnconfigure(0, weight=1)
         btn_row.grid_columnconfigure(1, weight=2)
 
         ctk.CTkButton(
             btn_row,
             text="Hủy đơn",
-            height=46,
+            height=44,
             corner_radius=8,
             fg_color=theme.BG_SURFACE,
             hover_color=theme.DANGER_HOVER,
@@ -502,7 +690,7 @@ class PosView(ctk.CTkFrame):
         ctk.CTkButton(
             btn_row,
             text="Đã nhận tiền",
-            height=46,
+            height=44,
             corner_radius=8,
             fg_color=theme.GREEN_BTN,
             hover_color=theme.GREEN_BTN_HOVER,
@@ -511,9 +699,26 @@ class PosView(ctk.CTkFrame):
             command=lambda: self._handle_confirm_qr_paid(order["code"]),
         ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
+        # Nút Xem & In hóa đơn ngay trên màn QR
+        ctk.CTkButton(
+            container,
+            text="Xem & In hóa đơn",
+            image=theme.get_icon("printer", 17, "#12304F", "#F1F5F9"),
+            compound="left",
+            height=40,
+            corner_radius=8,
+            fg_color=theme.BG_SURFACE,
+            hover_color=theme.BG_HOVER_LIGHT,
+            border_width=1,
+            border_color=theme.BORDER_BUTTON,
+            text_color=theme.TEXT_PRIMARY,
+            font=theme.get_font(13, "bold"),
+            command=lambda o=order: InvoiceDialog(self, o),
+        ).pack(fill="x", pady=(0, 6))
+
         ctk.CTkLabel(
             container,
-            text="Chỉ bấm sau khi đối chiếu tiền về trên ứng dụng ngân hàng.",
+            text="Chỉ bấm Đã nhận tiền sau khi đối chiếu tiền về trên ứng dụng ngân hàng.",
             font=theme.get_font(12),
             text_color=theme.TEXT_MUTED,
             wraplength=310,
@@ -529,7 +734,7 @@ class PosView(ctk.CTkFrame):
         hdr.pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(
             hdr,
-            text="Giỏ hàng mới",
+            text=f"Giỏ hàng • {self.current_tab['title']}",
             font=theme.get_font(18, "bold"),
             text_color=theme.TEXT_PRIMARY,
         ).pack(side="left")
@@ -545,7 +750,7 @@ class PosView(ctk.CTkFrame):
                 hover_color=theme.DANGER_HOVER,
                 text_color=theme.DANGER_TEXT,
                 font=theme.get_font(12, "bold"),
-                command=self._start_new_cart,
+                command=self._clear_current_cart,
             ).pack(side="right")
 
         items_scroll = ctk.CTkScrollableFrame(container, fg_color="transparent", corner_radius=0)
@@ -627,7 +832,7 @@ class PosView(ctk.CTkFrame):
         total = sum(i["qty"] * i["price"] for i in self.cart.values())
         ctk.CTkFrame(container, height=1, fg_color=theme.BORDER_CARD).pack(fill="x", pady=(4, 10))
         tot_row = ctk.CTkFrame(container, fg_color="transparent")
-        tot_row.pack(fill="x", pady=(0, 14))
+        tot_row.pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(
             tot_row,
             text="Tổng cộng",
@@ -640,6 +845,24 @@ class PosView(ctk.CTkFrame):
             font=theme.get_font(26, "bold"),
             text_color=theme.TEXT_PRIMARY,
         ).pack(side="right")
+
+        # Nút Xem phiếu tạm tính / Tạo hóa đơn nháp
+        ctk.CTkButton(
+            container,
+            text="Xem phiếu tạm tính",
+            image=theme.get_icon("printer", 17, "#12304F", "#F1F5F9"),
+            compound="left",
+            height=38,
+            corner_radius=8,
+            fg_color=theme.BG_SURFACE,
+            hover_color=theme.BG_HOVER_LIGHT,
+            border_width=1,
+            border_color=theme.BORDER_BUTTON,
+            text_color=theme.TEXT_PRIMARY if self.cart else theme.TEXT_MUTED,
+            font=theme.get_font(13, "bold"),
+            state="normal" if self.cart else "disabled",
+            command=self._preview_draft_invoice,
+        ).pack(fill="x", pady=(0, 8))
 
         btn_row = ctk.CTkFrame(container, fg_color="transparent")
         btn_row.pack(fill="x")
@@ -674,38 +897,60 @@ class PosView(ctk.CTkFrame):
             command=self._checkout_qr,
         ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
+    # ==================== ACTIONS ====================
     def _change_cart_qty(self, pid: int, delta: int):
         if pid not in self.cart:
             return
         self.cart[pid]["qty"] += delta
         if self.cart[pid]["qty"] <= 0:
             del self.cart[pid]
+        self._render_tabs_bar()
         self._render_products()
         self._render_right_panel()
+
+    def _preview_draft_invoice(self):
+        if not self.cart:
+            return
+        now = datetime.now()
+        draft_order = {
+            "code": f"TAM-{self.current_tab['tab_id']:03d}",
+            "time": now.strftime("%H:%M"),
+            "date": now.strftime("%d/%m/%Y"),
+            "staff_name": self.store.current_user.get("full_name", "Nhân viên"),
+            "payment_method": "Chưa thanh toán",
+            "status": "Phiếu tạm tính",
+            "total": sum(i["qty"] * i["price"] for i in self.cart.values()),
+            "items": list(self.cart.values()),
+        }
+        InvoiceDialog(self, draft_order)
 
     def _checkout_cash(self):
         items = list(self.cart.values())
         ok, msg, order = self.store.create_order(items, payment_method="Tiền mặt", mark_paid=True)
         if ok and order:
-            self.cart.clear()
-            messagebox.showinfo("Thanh toán thành công", f"{msg}\nTổng thu tiền mặt: {theme.format_vnd(order['total'])}")
-            self.refresh_all()
+            self.close_order_tab(self.active_tab_id)
+            InvoiceDialog(self, order)
+        else:
+            messagebox.showwarning("Không thể tạo đơn", msg)
 
     def _checkout_qr(self):
         items = list(self.cart.values())
-        ok, _msg, order = self.store.create_order(items, payment_method="QR", mark_paid=False)
+        ok, msg, order = self.store.create_order(items, payment_method="QR", mark_paid=False)
         if ok and order:
-            self.cart.clear()
-            self.active_order = order
+            self.current_tab["cart"].clear()
+            self.current_tab["active_order"] = order
             self.store.active_pos_order_code = order["code"]
             self.refresh_all()
+        else:
+            messagebox.showwarning("Không thể tạo đơn", msg)
 
     def _handle_confirm_qr_paid(self, code: str):
         ok, msg = self.store.mark_order_paid(code)
         if ok:
-            messagebox.showinfo("Đã nhận tiền", msg)
-            self.active_order = None
-            self.refresh_all()
+            paid_order = self.store.get_order_by_code(code)
+            self.close_order_tab(self.active_tab_id)
+            if paid_order:
+                InvoiceDialog(self, paid_order)
         else:
             messagebox.showwarning("Thông báo", msg)
 
@@ -714,12 +959,6 @@ class PosView(ctk.CTkFrame):
             return
         ok, msg = self.store.cancel_order(code)
         if ok:
-            self.active_order = None
-            self.refresh_all()
+            self.close_order_tab(self.active_tab_id)
         else:
             messagebox.showwarning("Thông báo", msg)
-
-if __name__ == "__main__":
-    app = ctk.CTk()
-    PosView(app)
-    app.mainloop()

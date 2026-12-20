@@ -71,10 +71,25 @@ class ReportView(ctk.CTkFrame):
 
         ctk.CTkButton(
             right_hdr,
+            text="Xuất Excel",
+            image=theme.get_icon("download", 18, "#FFFFFF", "#FFFFFF"),
+            compound="left",
+            width=124,
+            height=40,
+            corner_radius=8,
+            fg_color=theme.GREEN_BTN,
+            hover_color=theme.GREEN_BTN_HOVER,
+            text_color="#FFFFFF",
+            font=theme.get_font(14, "bold"),
+            command=self._export_excel,
+        ).pack(side="right", padx=(8, 0))
+
+        ctk.CTkButton(
+            right_hdr,
             text="Xuất CSV",
             image=theme.get_icon("download", 18, "#12304F", "#F1F5F9"),
             compound="left",
-            width=120,
+            width=116,
             height=40,
             corner_radius=8,
             fg_color=theme.BG_SURFACE,
@@ -104,9 +119,6 @@ class ReportView(ctk.CTkFrame):
         if self.selected_month:
             cmb_month.set(self.selected_month)
         cmb_month.pack(side="right", padx=(8, 0))
-
-        badge = theme.create_badge(right_hdr, rpt["badge"], "success")
-        badge.pack(side="right", pady=8)
 
         # ==================== 2. KPI CARDS ====================
         kpi_row = ctk.CTkFrame(self.content, fg_color="transparent")
@@ -411,8 +423,7 @@ class ReportView(ctk.CTkFrame):
             return img
 
         img_light = render_mode("#FFFFFF", "#D3E6FA", "#4F6580", "#1F6FC9")
-        img_dark = render_mode("#1E293B", "#334155", "#94A3B8", "#3B82F6")
-        return ctk.CTkImage(light_image=img_light, dark_image=img_dark, size=(width, height))
+        return ctk.CTkImage(light_image=img_light, size=(width, height))
 
     def _export_csv(self):
         rpt = self._current_report
@@ -437,3 +448,163 @@ class ReportView(ctk.CTkFrame):
             for d in rpt["daily_revenue"]:
                 writer.writerow([f"Ngày {d['day']:02d}/{rpt['month_year']}", d["revenue"]])
         messagebox.showinfo("Xuất CSV thành công", f"Đã lưu báo cáo tại:\n{path}")
+
+    def _write_excel_file(self, path: str, rpt: dict):
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+        wb = Workbook()
+
+        hdr_fill = PatternFill(start_color="1F6FC9", end_color="1F6FC9", fill_type="solid")
+        sub_fill = PatternFill(start_color="E6F1FC", end_color="E6F1FC", fill_type="solid")
+        hdr_font = Font(name="Segoe UI", size=11, bold=True, color="FFFFFF")
+        title_font = Font(name="Segoe UI", size=14, bold=True, color="12304F")
+        bold_font = Font(name="Segoe UI", size=11, bold=True, color="12304F")
+        body_font = Font(name="Segoe UI", size=11, color="12304F")
+        thin_side = Side(style="thin", color="BBD7F5")
+        border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+        vnd_fmt = '#,##0"đ"'
+
+        # ---- Sheet 1: Tổng quan & Doanh thu theo nhân viên ----
+        ws1 = wb.active
+        ws1.title = "Tổng quan"
+        ws1["A1"] = f"BÁO CÁO DOANH SỐ {self.store.canteen_info['name'].upper()} – {rpt['month_label'].upper()}"
+        ws1["A1"].font = title_font
+        ws1["A2"] = rpt["period_note"]
+        ws1["A2"].font = Font(name="Segoe UI", size=10, italic=True, color="4F6580")
+
+        kpis = rpt["kpis"]
+        kpi_rows = [
+            ("Tổng doanh thu", kpis["total_revenue"], vnd_fmt),
+            ("Số đơn đã thanh toán", kpis["paid_orders"], "#,##0"),
+            ("Giá trị đơn trung bình", kpis["avg_order_value"], vnd_fmt),
+            ("Món bán chạy nhất", f"{kpis['best_seller_name']} ({kpis['best_seller_sub']})", "@"),
+        ]
+        ws1.append([])
+        ws1.append(["Chỉ số tổng quan", "Giá trị"])
+        for col_idx in (1, 2):
+            c = ws1.cell(row=4, column=col_idx)
+            c.fill = hdr_fill
+            c.font = hdr_font
+            c.border = border
+        for r_offset, (k_lbl, k_val, num_fmt) in enumerate(kpi_rows, start=5):
+            c1 = ws1.cell(row=r_offset, column=1, value=k_lbl)
+            c2 = ws1.cell(row=r_offset, column=2, value=k_val)
+            c1.font = bold_font
+            c2.font = body_font
+            c2.number_format = num_fmt
+            c1.border = border
+            c2.border = border
+
+        start_staff_row = 11
+        ws1.cell(row=start_staff_row, column=1, value="DOANH THU THEO NHÂN VIÊN").font = bold_font
+        staff_hdr_row = start_staff_row + 1
+        for col_idx, h_text in enumerate(["Nhân viên", "Số đơn", "Doanh thu (VNĐ)", "Tỷ trọng"], start=1):
+            c = ws1.cell(row=staff_hdr_row, column=col_idx, value=h_text)
+            c.fill = hdr_fill
+            c.font = hdr_font
+            c.border = border
+            c.alignment = Alignment(horizontal="left" if col_idx == 1 else "right")
+
+        cur_row = staff_hdr_row + 1
+        for s in rpt["staff_revenue"]:
+            vals = [s["staff_name"], s["orders_count"], s["revenue"], s["share"]]
+            for col_idx, val in enumerate(vals, start=1):
+                c = ws1.cell(row=cur_row, column=col_idx, value=val)
+                c.font = body_font
+                c.border = border
+                if col_idx == 2:
+                    c.number_format = "#,##0"
+                elif col_idx == 3:
+                    c.number_format = vnd_fmt
+                c.alignment = Alignment(horizontal="left" if col_idx == 1 else "right")
+            cur_row += 1
+
+        tot_orders = sum(x["orders_count"] for x in rpt["staff_revenue"])
+        tot_rev = sum(x["revenue"] for x in rpt["staff_revenue"])
+        tot_vals = ["Tổng cộng", tot_orders, tot_rev, "100%" if tot_rev > 0 else "0%"]
+        for col_idx, val in enumerate(tot_vals, start=1):
+            c = ws1.cell(row=cur_row, column=col_idx, value=val)
+            c.fill = sub_fill
+            c.font = bold_font
+            c.border = border
+            if col_idx == 2:
+                c.number_format = "#,##0"
+            elif col_idx == 3:
+                c.number_format = vnd_fmt
+            c.alignment = Alignment(horizontal="left" if col_idx == 1 else "right")
+
+        ws1.column_dimensions["A"].width = 28
+        ws1.column_dimensions["B"].width = 26
+        ws1.column_dimensions["C"].width = 20
+        ws1.column_dimensions["D"].width = 14
+
+        # ---- Sheet 2: Doanh thu theo ngày ----
+        ws2 = wb.create_sheet("Doanh thu theo ngày")
+        for col_idx, h_text in enumerate(["Ngày", "Doanh thu (VNĐ)"], start=1):
+            c = ws2.cell(row=1, column=col_idx, value=h_text)
+            c.fill = hdr_fill
+            c.font = hdr_font
+            c.border = border
+            c.alignment = Alignment(horizontal="left" if col_idx == 1 else "right")
+
+        for r_idx, d in enumerate(rpt["daily_revenue"], start=2):
+            c1 = ws2.cell(row=r_idx, column=1, value=f"{d['day']:02d}/{rpt['month_year']}")
+            c2 = ws2.cell(row=r_idx, column=2, value=d["revenue"])
+            c1.font = body_font
+            c2.font = body_font
+            c2.number_format = vnd_fmt
+            c1.border = border
+            c2.border = border
+
+        tot_day_row = len(rpt["daily_revenue"]) + 2
+        c_lbl = ws2.cell(row=tot_day_row, column=1, value="Tổng cộng")
+        c_val = ws2.cell(row=tot_day_row, column=2, value=sum(d["revenue"] for d in rpt["daily_revenue"]))
+        for c in (c_lbl, c_val):
+            c.fill = sub_fill
+            c.font = bold_font
+            c.border = border
+        c_val.number_format = vnd_fmt
+        ws2.column_dimensions["A"].width = 18
+        ws2.column_dimensions["B"].width = 22
+
+        # ---- Sheet 3: Top món bán chạy ----
+        ws3 = wb.create_sheet("Top món bán chạy")
+        for col_idx, h_text in enumerate(["STT", "Tên món", "Số phần đã bán", "Tỷ lệ (%)"], start=1):
+            c = ws3.cell(row=1, column=col_idx, value=h_text)
+            c.fill = hdr_fill
+            c.font = hdr_font
+            c.border = border
+            c.alignment = Alignment(horizontal="center" if col_idx in (1, 3, 4) else "left")
+
+        for r_idx, item in enumerate(rpt["top_items"], start=2):
+            vals = [r_idx - 1, item["name"], item["sold"], f"{int(round(item['ratio'] * 100))}%"]
+            for col_idx, val in enumerate(vals, start=1):
+                c = ws3.cell(row=r_idx, column=col_idx, value=val)
+                c.font = body_font
+                c.border = border
+                c.alignment = Alignment(horizontal="center" if col_idx in (1, 3, 4) else "left")
+
+        ws3.column_dimensions["A"].width = 8
+        ws3.column_dimensions["B"].width = 28
+        ws3.column_dimensions["C"].width = 18
+        ws3.column_dimensions["D"].width = 14
+
+        wb.save(path)
+
+    def _export_excel(self):
+        rpt = self._current_report
+        safe_ym = rpt["month_year"].replace("/", "_")
+        path = filedialog.asksaveasfilename(
+            title="Xuất báo cáo doanh số Excel",
+            defaultextension=".xlsx",
+            initialfile=f"bao_cao_doanh_so_{safe_ym}.xlsx",
+            filetypes=[("Excel Workbook (*.xlsx)", "*.xlsx")],
+        )
+        if not path:
+            return
+        try:
+            self._write_excel_file(path, rpt)
+            messagebox.showinfo("Xuất Excel thành công", f"Đã lưu báo cáo Excel tại:\n{path}")
+        except Exception as exc:
+            messagebox.showerror("Lỗi xuất Excel", f"Không thể xuất file Excel: {exc}")

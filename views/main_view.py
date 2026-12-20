@@ -140,26 +140,8 @@ class MainView(ctk.CTkFrame):
             command=self._open_change_password_dialog,
         ).pack(fill="x", padx=12, pady=(0, 8))
 
-        bot_actions = ctk.CTkFrame(user_card, fg_color="transparent")
-        bot_actions.pack(fill="x", padx=12, pady=(0, 12))
-        bot_actions.grid_columnconfigure(1, weight=1)
-
         ctk.CTkButton(
-            bot_actions,
-            text="",
-            image=theme.get_icon("moon", 18, "#12304F", "#F1F5F9"),
-            width=42,
-            height=40,
-            corner_radius=8,
-            fg_color=theme.BG_SURFACE,
-            hover_color=theme.BG_HOVER_LIGHT,
-            border_width=1,
-            border_color=theme.BORDER_BUTTON,
-            command=self._toggle_appearance_mode,
-        ).grid(row=0, column=0, padx=(0, 8))
-
-        ctk.CTkButton(
-            bot_actions,
+            user_card,
             text="Đăng xuất",
             height=40,
             corner_radius=8,
@@ -170,7 +152,7 @@ class MainView(ctk.CTkFrame):
             text_color=theme.TEXT_PRIMARY,
             font=theme.get_font(13),
             command=self._handle_logout,
-        ).grid(row=0, column=1, sticky="ew")
+        ).pack(fill="x", padx=12, pady=(0, 12))
 
         # ==================== CONTENT CONTAINER ====================
         self.content_area = ctk.CTkFrame(self, fg_color=theme.BG_MAIN, corner_radius=0)
@@ -238,11 +220,6 @@ class MainView(ctk.CTkFrame):
         pos_view = self.views.get("pos")
         if isinstance(pos_view, PosView):
             pos_view.load_qr_order(order_code)
-
-    @staticmethod
-    def _toggle_appearance_mode():
-        current = ctk.get_appearance_mode()
-        ctk.set_appearance_mode("Dark" if current == "Light" else "Light")
 
     def _open_change_password_dialog(self):
         dlg = ctk.CTkToplevel(self)

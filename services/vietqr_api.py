@@ -16,7 +16,7 @@ class VietQRService:
     DEFAULT_ACQ_ID = 970422  # Mã BIN ngân hàng (970422 = MB Bank, 970436 = Vietcombank, 970415 = VietinBank)
     DEFAULT_BANK_SHORT = "MB Bank"
     DEFAULT_ACCOUNT_NO = "0386512345"
-    DEFAULT_ACCOUNT_NAME = "CANG TIN ABC"
+    DEFAULT_ACCOUNT_NAME = "TLU CAFE"
     DEFAULT_TEMPLATE = "compact"  # 'compact', 'compact2', hoặc 'qr_only'
 
     def __init__(
@@ -95,12 +95,16 @@ class VietQRService:
         def worker():
             try:
                 img = self.generate_qr_image(order_code=order_code, amount=amount, target_width=target_width)
-                if widget.winfo_exists():
+                try:
                     widget.after(0, lambda: widget.winfo_exists() and on_success(img))
+                except Exception:
+                    pass
             except Exception as exc:
                 err_msg = str(exc)
-                if widget.winfo_exists():
+                try:
                     widget.after(0, lambda: widget.winfo_exists() and on_error(err_msg))
+                except Exception:
+                    pass
 
         threading.Thread(target=worker, daemon=True).start()
 

@@ -44,7 +44,7 @@ class LoginView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             card,
-            text="TLU CAFÉTERIA",
+            text="TLU Cafe",
             font=ctk.CTkFont(family="Segoe UI", size=22, weight="bold"),
             text_color=self.TEXT_COLOR,
         ).pack(pady=(30, 2))
