@@ -1,8 +1,9 @@
 import customtkinter as ctk
-from database.db import db
+from database import db_store
 from tkinter import messagebox
 
 ctk.set_appearance_mode("Light")
+
 
 class LoginView(ctk.CTkFrame):
     BG_COLOR = "#F3F4F6"
@@ -19,7 +20,7 @@ class LoginView(ctk.CTkFrame):
         self.pack(fill="both", expand=True)
 
         self._build_ui()
-    
+
     def _build_ui(self):
         card = ctk.CTkFrame(
             self,
@@ -28,37 +29,35 @@ class LoginView(ctk.CTkFrame):
             fg_color=self.CARD_COLOR,
             corner_radius=15,
             border_width=2,
-            border_color="#EAECEF"
+            border_color="#EAECEF",
         )
         card.place(relx=0.5, rely=0.5, anchor="center")
-        card.pack_propagate(False) # cố định kích thước card
+        card.pack_propagate(False)
 
         self.footer_lbl = ctk.CTkLabel(
             card,
             text="© 2026 Nhom 2 Python. All rights reserved.",
             font=("Arial", 11),
-            text_color="#9CA3AF"
+            text_color="#9CA3AF",
         )
         self.footer_lbl.pack(side="bottom", pady=25)
-        
-        # title
+
         ctk.CTkLabel(
             card,
-            text="TLU CAFÉTERIA",
+            text="TLU Cafe",
             font=ctk.CTkFont(family="Segoe UI", size=22, weight="bold"),
-            text_color=self.TEXT_COLOR
+            text_color=self.TEXT_COLOR,
         ).pack(pady=(30, 2))
 
-        # Username label
         ctk.CTkLabel(
             card,
             text="Tài khoản:",
-            font=ctk.CTkFont("Segoe UI", 13,"bold"),
-            text_color=self.TEXT_COLOR
+            font=ctk.CTkFont("Segoe UI", 13, "bold"),
+            text_color=self.TEXT_COLOR,
         ).pack(anchor="w", padx=40)
 
         self.ent_username = ctk.CTkEntry(
-            card, 
+            card,
             width=300,
             height=40,
             placeholder_text="Tên đăng nhập",
@@ -66,7 +65,7 @@ class LoginView(ctk.CTkFrame):
             text_color=self.TEXT_COLOR,
             border_color="#D1D5DB",
             corner_radius=8,
-            font=ctk.CTkFont(family="Segoe UI", size=13)
+            font=ctk.CTkFont(family="Segoe UI", size=13),
         )
         self.ent_username.pack(padx=40, pady=(5, 15))
         self.ent_username.focus()
@@ -75,7 +74,7 @@ class LoginView(ctk.CTkFrame):
             card,
             text="Mật khẩu:",
             font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
-            text_color=self.BLUE_COLOR
+            text_color=self.BLUE_COLOR,
         ).pack(anchor="w", padx=40)
 
         self.ent_password = ctk.CTkEntry(
@@ -88,13 +87,11 @@ class LoginView(ctk.CTkFrame):
             text_color=self.BLUE_COLOR,
             border_color="#D1D5DB",
             corner_radius=8,
-            font=ctk.CTkFont(family="Segoe UI", size=13)
+            font=ctk.CTkFont(family="Segoe UI", size=13),
         )
         self.ent_password.pack(padx=40, pady=(5, 10))
+        self.ent_password.bind("<Return>", lambda _event: self.handle_login())
 
-        self.ent_password.bind("<Return>", lambda event: self.handle_login())
-
-        #Checkbox
         self.chk_show_pass = ctk.CTkCheckBox(
             card,
             text="Hiện mật khẩu",
@@ -104,7 +101,7 @@ class LoginView(ctk.CTkFrame):
             hover_color=self.BLUE_COLOR,
             checkbox_width=18,
             checkbox_height=18,
-            command=self.toggle_password
+            command=self.toggle_password,
         )
         self.chk_show_pass.pack(anchor="w", padx=40, pady=(0, 20))
 
@@ -118,7 +115,7 @@ class LoginView(ctk.CTkFrame):
             text_color="#FFFFFF",
             corner_radius=8,
             font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"),
-            command=self.handle_login
+            command=self.handle_login,
         )
         btn_login.pack(padx=40)
 
@@ -135,19 +132,13 @@ class LoginView(ctk.CTkFrame):
         if not username or not password:
             messagebox.showwarning("Thiếu thông tin", "Vui lòng nhập đầy đủ thông tin")
             return
-        hashed_pw = db.hash_password(password)
-        # Check username va password
-        sql = """
-            SELECT user_id, username, full_name, role 
-            FROM users 
-            WHERE username = %s AND password = %s
-        """
-        user = db.fetch_one(sql, (username, hashed_pw))
 
+        user, err = db_store.authenticate(username, password)
         if user:
             self.on_login_success(user)
         else:
-            messagebox.showerror("Đăng nhập thất bại", "Tài khoản hoặc mật khẩu không chính xác!")
+            messagebox.showerror("Đăng nhập thất bại", err or "Tài khoản hoặc mật khẩu không chính xác!")
+
 
 if __name__ == "__main__":
     app = ctk.CTk()
@@ -158,7 +149,7 @@ if __name__ == "__main__":
     def test_success(user_data):
         messagebox.showinfo(
             "Đăng nhập thành công",
-            f"Xin chào: {user_data['full_name']}\nQuyền hạn: {user_data['role']}"
+            f"Xin chào: {user_data['full_name']}\nQuyền hạn: {user_data['role']}",
         )
 
     LoginView(app, on_login_success=test_success)
